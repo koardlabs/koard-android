@@ -23,13 +23,19 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.koard.android.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.UUID
 
 /**
@@ -387,6 +393,8 @@ object WhitelabelThemeController {
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_CUSTOM_PRESETS = "custom_presets_json"
 
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val _presets = MutableStateFlow(BrandPresets.builtIn)
     val presets: StateFlow<List<BrandConfig>> = _presets.asStateFlow()
 
@@ -397,42 +405,57 @@ object WhitelabelThemeController {
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     fun init(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val savedTheme = prefs.getString(KEY_THEME_MODE, null)
-            ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
-            ?: ThemeMode.Light
+        val appContext = context.applicationContext
+        ioScope.launch {
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val savedTheme = prefs.getString(KEY_THEME_MODE, null)
+                ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+                ?: ThemeMode.Light
 
-        val customPresets = loadCustomPresets(context, prefs.getString(KEY_CUSTOM_PRESETS, null))
-        val allPresets = BrandPresets.builtIn + customPresets
-        val activeId = prefs.getString(KEY_ACTIVE_BRAND_ID, BrandPresets.Koard.id)
-        val activeBrand = allPresets.firstOrNull { it.id == activeId } ?: BrandPresets.Koard
+            val customPresets = parseCustomPresetsJson(prefs.getString(KEY_CUSTOM_PRESETS, null)) { id ->
+                val logoFile = safeLogoFile(appContext.filesDir, id)
+                if (logoFile != null && logoFile.exists()) {
+                    runCatching { BitmapFactory.decodeFile(logoFile.absolutePath)?.asImageBitmap() }.getOrNull()
+                } else null
+            }
+            val allPresets = BrandPresets.builtIn + customPresets
+            val activeId = prefs.getString(KEY_ACTIVE_BRAND_ID, BrandPresets.Koard.id)
+            val activeBrand = allPresets.firstOrNull { it.id == activeId } ?: BrandPresets.Koard
 
-        _themeMode.value = savedTheme
-        _presets.value = allPresets
-        _brand.value = activeBrand
+            _themeMode.value = savedTheme
+            _presets.value = allPresets
+            _brand.value = activeBrand
+        }
     }
 
     fun selectPreset(context: Context, config: BrandConfig) {
+        val appContext = context.applicationContext
         _brand.value = config
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString(KEY_ACTIVE_BRAND_ID, config.id)
-            .apply()
+        ioScope.launch {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(KEY_ACTIVE_BRAND_ID, config.id)
+                .apply()
+        }
     }
 
     fun setThemeMode(context: Context, mode: ThemeMode) {
+        val appContext = context.applicationContext
         _themeMode.value = mode
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString(KEY_THEME_MODE, mode.name)
-            .apply()
+        ioScope.launch {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(KEY_THEME_MODE, mode.name)
+                .apply()
+        }
     }
 
-    fun decodeLogoPreview(context: Context, uri: Uri): Bitmap? {
-        return runCatching {
+    suspend fun decodeLogoPreview(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
+            appContext.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, bounds)
             }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
 
             var sampleSize = 1
             while ((bounds.outWidth / sampleSize) > 1024 || (bounds.outHeight / sampleSize) > 1024) {
@@ -440,9 +463,9 @@ object WhitelabelThemeController {
             }
 
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+            val raw = appContext.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, decodeOpts)
-            } ?: return null
+            } ?: return@withContext null
 
             val scaled = scaleBitmapToMaxWidth(raw, maxWidth = 512)
             if (scaled !== raw) raw.recycle()
@@ -450,7 +473,7 @@ object WhitelabelThemeController {
         }.getOrNull()
     }
 
-    fun createCustomPreset(
+    suspend fun createCustomPreset(
         context: Context,
         brandName: String,
         tagline: String,
@@ -458,18 +481,17 @@ object WhitelabelThemeController {
         cornerStyle: BrandCornerStyle,
         enableAnimatedBackdrop: Boolean,
         logoBitmap: Bitmap?,
-    ): BrandConfig {
+    ): BrandConfig = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
         val id = "custom_${UUID.randomUUID().toString().take(8)}"
-        var savedLogoFileName: String? = null
 
         if (logoBitmap != null) {
-            val fileName = "custom_logo_$id.png"
-            val dest = File(context.filesDir, fileName)
-            runCatching {
-                FileOutputStream(dest).use { out ->
-                    logoBitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            safeLogoFile(appContext.filesDir, id)?.let { dest ->
+                runCatching {
+                    FileOutputStream(dest).use { out ->
+                        logoBitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+                    }
                 }
-                savedLogoFileName = fileName
             }
         }
 
@@ -484,100 +506,101 @@ object WhitelabelThemeController {
             isCustom = true,
         )
 
-        val updatedList = _presets.value + newPreset
-        _presets.value = updatedList
+        val updatedList = _presets.updateAndGet { it + newPreset }
         _brand.value = newPreset
 
-        persistCustomPresets(context, updatedList.filter { it.isCustom }, savedLogoFileName, id)
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        persistCustomPresets(appContext, updatedList.filter { it.isCustom })
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_ACTIVE_BRAND_ID, id)
             .apply()
 
-        return newPreset
+        newPreset
     }
 
     fun deleteCustomPreset(context: Context, presetId: String) {
+        val appContext = context.applicationContext
         val target = _presets.value.firstOrNull { it.id == presetId && it.isCustom } ?: return
-        safeLogoFile(context, target.id)?.delete()
-
-        val updatedList = _presets.value.filterNot { it.id == presetId }
-        _presets.value = updatedList
-
-        if (_brand.value.id == presetId) {
+        val updatedList = _presets.updateAndGet { current -> current.filterNot { it.id == presetId } }
+        val resetToDefault = _brand.value.id == presetId
+        if (resetToDefault) {
             _brand.value = BrandPresets.Koard
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putString(KEY_ACTIVE_BRAND_ID, BrandPresets.Koard.id)
-                .apply()
         }
 
-        persistCustomPresets(context, updatedList.filter { it.isCustom }, null, null)
+        ioScope.launch {
+            safeLogoFile(appContext.filesDir, target.id)?.delete()
+            if (resetToDefault) {
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putString(KEY_ACTIVE_BRAND_ID, BrandPresets.Koard.id)
+                    .apply()
+            }
+            persistCustomPresets(appContext, updatedList.filter { it.isCustom })
+        }
     }
 
-    private fun loadCustomPresets(context: Context, rawJson: String?): List<BrandConfig> {
+    internal fun parseCustomPresetsJson(
+        rawJson: String?,
+        logoLoader: (String) -> ImageBitmap? = { null },
+    ): List<BrandConfig> {
         if (rawJson.isNullOrBlank()) return emptyList()
         return runCatching {
-            val array = JSONArray(rawJson)
-            buildList {
-                for (i in 0 until array.length()) {
-                    val obj = array.getJSONObject(i)
-                    val id = obj.getString("id")
-                    val name = obj.getString("brandName")
-                    val tagline = obj.optString("tagline", "Tap to Pay")
-                    val primaryArgb = obj.getInt("primaryArgb")
-                    val corner = runCatching {
-                        BrandCornerStyle.valueOf(obj.optString("cornerStyle", BrandCornerStyle.Expressive.name))
-                    }.getOrDefault(BrandCornerStyle.Expressive)
-                    val animatedBg = obj.optBoolean("enableAnimatedBackdrop", true)
-                    val logoFile = safeLogoFile(context, id)
-                    val logoBmp = if (logoFile != null && logoFile.exists()) {
-                        runCatching { BitmapFactory.decodeFile(logoFile.absolutePath)?.asImageBitmap() }.getOrNull()
-                    } else null
-
-                    add(
-                        buildCustomBrandConfig(
-                            id = id,
-                            brandName = name,
-                            tagline = tagline,
-                            primaryColor = Color(primaryArgb),
-                            cornerStyle = corner,
-                            enableAnimatedBackdrop = animatedBg,
-                            customLogoBitmap = logoBmp,
-                            isCustom = true,
-                        )
+            rawJson.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .mapNotNull { line ->
+                    val parts = line.split("|")
+                    if (parts.size < 6) return@mapNotNull null
+                    val id = decodeField(parts[0])
+                    if (id.isBlank()) return@mapNotNull null
+                    val name = decodeField(parts[1])
+                    val tagline = decodeField(parts[2]).ifBlank { "Tap to Pay" }
+                    val primaryArgb = parts[3].toIntOrNull() ?: return@mapNotNull null
+                    val corner = runCatching { BrandCornerStyle.valueOf(parts[4]) }
+                        .getOrDefault(BrandCornerStyle.Expressive)
+                    val animatedBg = parts[5].toBooleanStrictOrNull() ?: true
+                    buildCustomBrandConfig(
+                        id = id,
+                        brandName = name,
+                        tagline = tagline,
+                        primaryColor = Color(primaryArgb),
+                        cornerStyle = corner,
+                        enableAnimatedBackdrop = animatedBg,
+                        customLogoBitmap = logoLoader(id),
+                        isCustom = true,
                     )
                 }
-            }
+                .toList()
         }.getOrDefault(emptyList())
     }
+
+    internal fun serializeCustomPresets(customPresets: List<BrandConfig>): String {
+        return customPresets.joinToString("\n") { preset ->
+            listOf(
+                encodeField(preset.id),
+                encodeField(preset.brandName),
+                encodeField(preset.tagline),
+                preset.lightColorScheme.primary.toArgb().toString(),
+                preset.cornerStyle.name,
+                preset.enableAnimatedBackdrop.toString(),
+            ).joinToString("|")
+        }
+    }
+
+    private fun encodeField(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
+    private fun decodeField(value: String): String = URLDecoder.decode(value, Charsets.UTF_8.name())
 
     private fun persistCustomPresets(
         context: Context,
         customPresets: List<BrandConfig>,
-        @Suppress("UNUSED_PARAMETER") newLogoFileName: String?,
-        @Suppress("UNUSED_PARAMETER") newId: String?,
     ) {
-        val array = JSONArray()
-        customPresets.forEach { preset ->
-            array.put(
-                JSONObject().apply {
-                    put("id", preset.id)
-                    put("brandName", preset.brandName)
-                    put("tagline", preset.tagline)
-                    put("primaryArgb", preset.lightColorScheme.primary.toArgb())
-                    put("cornerStyle", preset.cornerStyle.name)
-                    put("enableAnimatedBackdrop", preset.enableAnimatedBackdrop)
-                }
-            )
-        }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString(KEY_CUSTOM_PRESETS, array.toString())
+            .putString(KEY_CUSTOM_PRESETS, serializeCustomPresets(customPresets))
             .apply()
     }
 
-    private fun safeLogoFile(context: Context, presetId: String): File? {
+    internal fun safeLogoFile(filesDir: File, presetId: String): File? {
         val sanitized = presetId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
         if (sanitized.isBlank() || sanitized != presetId) return null
-        return File(context.filesDir, "custom_logo_$sanitized.png")
+        return File(filesDir, "custom_logo_$sanitized.png")
     }
 
     private fun scaleBitmapToMaxWidth(src: Bitmap, maxWidth: Int): Bitmap {

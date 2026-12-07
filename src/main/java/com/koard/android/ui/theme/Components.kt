@@ -83,6 +83,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -92,6 +93,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.DrawStyle
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -202,7 +205,7 @@ fun KoardDiffusedBackdrop(
     }
 
     val transition = rememberInfiniteTransition(label = "koard_diffusion")
-    val drift1 by transition.animateFloat(
+    val drift1 = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -211,7 +214,7 @@ fun KoardDiffusedBackdrop(
         ),
         label = "drift1",
     )
-    val drift2 by transition.animateFloat(
+    val drift2 = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -220,7 +223,7 @@ fun KoardDiffusedBackdrop(
         ),
         label = "drift2",
     )
-    val drift3 by transition.animateFloat(
+    val drift3 = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -241,9 +244,12 @@ fun KoardDiffusedBackdrop(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
+            val d1 = drift1.value
+            val d2 = drift2.value
+            val d3 = drift3.value
 
             // Top-right soft green diffusion
-            val c1 = Offset(w * (0.78f + 0.12f * drift1), h * (0.14f + 0.08f * drift2))
+            val c1 = Offset(w * (0.78f + 0.12f * d1), h * (0.14f + 0.08f * d2))
             val r1 = w * 0.72f
             drawCircle(
                 brush = Brush.radialGradient(listOf(orbPrimary, Color.Transparent), center = c1, radius = r1),
@@ -252,7 +258,7 @@ fun KoardDiffusedBackdrop(
             )
 
             // Mid-left mint diffusion behind cards
-            val c2 = Offset(w * (0.14f + 0.14f * drift2), h * (0.48f - 0.10f * drift3))
+            val c2 = Offset(w * (0.14f + 0.14f * d2), h * (0.48f - 0.10f * d3))
             val r2 = w * 0.78f
             drawCircle(
                 brush = Brush.radialGradient(listOf(orbMint, Color.Transparent), center = c2, radius = r2),
@@ -261,7 +267,7 @@ fun KoardDiffusedBackdrop(
             )
 
             // Lower-right pale mint wash
-            val c3 = Offset(w * (0.76f - 0.16f * drift3), h * (0.82f - 0.08f * drift1))
+            val c3 = Offset(w * (0.76f - 0.16f * d3), h * (0.82f - 0.08f * d1))
             val r3 = w * 0.68f
             drawCircle(
                 brush = Brush.radialGradient(listOf(orbSoft, Color.Transparent), center = c3, radius = r3),
@@ -761,7 +767,7 @@ fun TapStageBackdrop(
     val colors = WhitelabelTheme.colors
     val isTerminal = isSuccess || isError
 
-    val topColor by animateColorAsState(
+    val topColorState = animateColorAsState(
         targetValue = when {
             isSuccess -> TapGreenDarkContainer
             isError -> TapErrorDarkContainer
@@ -770,7 +776,7 @@ fun TapStageBackdrop(
         animationSpec = tween(durationMillis = 620, easing = MaterialMotion.EmphasizedDecelerate),
         label = "stage_top",
     )
-    val glowColor by animateColorAsState(
+    val glowColorState = animateColorAsState(
         targetValue = when {
             isSuccess -> TapGreenPrimary.copy(alpha = 0.36f)
             isError -> TapErrorLight.copy(alpha = 0.28f)
@@ -793,7 +799,7 @@ fun TapStageBackdrop(
     }
 
     val transition = rememberInfiniteTransition(label = "tap_stage")
-    val drift by transition.animateFloat(
+    val driftState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -803,12 +809,13 @@ fun TapStageBackdrop(
         label = "stage_drift",
     )
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(topColor, bottomColor)))
-    ) {
+    // All animated values are read strictly inside Canvas (draw phase) so the backdrop
+    // never triggers recomposition of TransactionProcessingSheet during NFC card reads.
+    Box(modifier = modifier.fillMaxSize()) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(Brush.verticalGradient(listOf(topColorState.value, bottomColor)))
+            val drift = driftState.value
+            val glowColor = glowColorState.value
             val bloomScale = 1f + 0.18f * sin(bloom.value * PI.toFloat())
             val primaryRadius = size.width * 0.85f * bloomScale
             val c1 = Offset(size.width * (0.82f + 0.08f * drift), size.height * (0.18f + 0.06f * drift))
@@ -1090,18 +1097,23 @@ fun AnimatedStageSeal(
     val mediumSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val snappySpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
-    // --- Stage parameters: interpolated, never restarted ---
+    // --- Stage parameters: held as State<Float> so reads occur in draw phase (zero recompositions) ---
     val motion = stageMotionFor(state)
     val spinSpeed = animateFloatAsState(motion.spinDegPerSecond, stageParamSpec(), label = "spin_speed")
     val ringSpeed = animateFloatAsState(motion.ringCyclesPerSecond, stageParamSpec(), label = "ring_speed")
     val breatheSpeed = animateFloatAsState(motion.breatheCyclesPerSecond, stageParamSpec(), label = "breathe_speed")
-    val ringIntensity by animateFloatAsState(motion.ringIntensity, stageParamSpec(), label = "ring_intensity")
-    val ringInward by animateFloatAsState(motion.ringInward, stageParamSpec(), label = "ring_inward")
-    val sweepAlpha by animateFloatAsState(motion.sweepAlpha, stageParamSpec(), label = "sweep_alpha")
-    val breatheAmplitude by animateFloatAsState(motion.breatheAmplitude, stageParamSpec(), label = "breathe_amp")
-    val coreAlpha by animateFloatAsState(motion.coreAlpha, stageParamSpec(), label = "core_alpha")
-    val shellAlpha by animateFloatAsState(motion.shellAlpha, stageParamSpec(), label = "shell_alpha")
-    val ringReach by animateFloatAsState(motion.ringReach, stageParamSpec(), label = "ring_reach")
+    val ringIntensityState = animateFloatAsState(motion.ringIntensity, stageParamSpec(), label = "ring_intensity")
+    val ringInwardState = animateFloatAsState(motion.ringInward, stageParamSpec(), label = "ring_inward")
+    val sweepAlphaState = animateFloatAsState(motion.sweepAlpha, stageParamSpec(), label = "sweep_alpha")
+    val breatheAmplitudeState = animateFloatAsState(motion.breatheAmplitude, stageParamSpec(), label = "breathe_amp")
+    val coreAlphaState = animateFloatAsState(motion.coreAlpha, stageParamSpec(), label = "core_alpha")
+    val shellAlphaState = animateFloatAsState(motion.shellAlpha, stageParamSpec(), label = "shell_alpha")
+    val ringReachState = animateFloatAsState(motion.ringReach, stageParamSpec(), label = "ring_reach")
+    val squarenessState = animateFloatAsState(
+        targetValue = if (state == StageSealState.CardDetected) 1f else 0f,
+        animationSpec = stageParamSpec(),
+        label = "halo_squareness",
+    )
 
     // --- Shared continuous clock: phases accumulate, so a rate change never jumps ---
     val spinAngle = remember { mutableFloatStateOf(0f) }
@@ -1171,12 +1183,13 @@ fun AnimatedStageSeal(
         }
     }
 
-    // Felt feedback at the three moments the operator needs to notice without looking.
+    // Felt feedback: never vibrate on CardDetected (when the card must stay still for NFC APDU read);
+    // vibrate only on ReadyForTap, Processing (card read finished), Success, and Error.
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(state) {
         when (state) {
             StageSealState.ReadyForTap -> haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-            StageSealState.CardDetected -> haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+            StageSealState.Processing -> haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
             StageSealState.Success -> haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             StageSealState.Error -> haptics.performHapticFeedback(HapticFeedbackType.Reject)
             else -> Unit
@@ -1193,7 +1206,31 @@ fun AnimatedStageSeal(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             val outerRadius = this.size.minDimension / 2f
+            val ringIntensity = ringIntensityState.value
+            val ringInward = ringInwardState.value
+            val sweepAlpha = sweepAlphaState.value
+            val breatheAmplitude = breatheAmplitudeState.value
+            val coreAlpha = coreAlphaState.value
+            val shellAlpha = shellAlphaState.value
+            val ringReach = ringReachState.value
+            val squareness = squarenessState.value
             val breathe = (1f + breatheAmplitude * sin(TwoPi * breathePhase.value)) * haloSettle.value
+
+            // Morphs smoothly between a circle (0f) and a matching rounded square (1f) for CardDetected.
+            fun drawStageContour(
+                radius: Float,
+                color: Color,
+                style: DrawStyle = Fill,
+            ) {
+                val corner = lerp(radius, radius * 0.34f, squareness)
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(center.x - radius, center.y - radius),
+                    size = Size(radius * 2f, radius * 2f),
+                    cornerRadius = CornerRadius(corner, corner),
+                    style = style,
+                )
+            }
 
             // Ripples: staggered rings on a sine envelope, so they fade in and out of
             // existence instead of popping at the phase wrap. ringReach lets a state (ReadyForTap)
@@ -1204,10 +1241,9 @@ fun AnimatedStageSeal(
                     val outward = (0.58f + 0.46f * phase) * ringReach
                     val inward = (1.06f - 0.48f * phase) * ringReach
                     val envelope = sin(phase * PI.toFloat())
-                    drawCircle(
-                        color = sealColor.copy(alpha = envelope * 0.44f * ringIntensity),
+                    drawStageContour(
                         radius = outerRadius * lerp(outward, inward, ringInward),
-                        center = center,
+                        color = sealColor.copy(alpha = envelope * 0.44f * ringIntensity),
                         style = Stroke(width = 2.dp.toPx()),
                     )
                 }
@@ -1238,37 +1274,33 @@ fun AnimatedStageSeal(
                 }
             }
 
-            // Static shell + inner glow.
-            drawCircle(
-                color = sealColor.copy(alpha = shellAlpha),
+            // Static shell + inner glow (morphs to rounded-square contour on CardDetected).
+            drawStageContour(
                 radius = (outerRadius - 2.dp.toPx()) * breathe.coerceAtMost(1.02f),
-                center = center,
+                color = sealColor.copy(alpha = shellAlpha),
                 style = Stroke(width = 1.5.dp.toPx()),
             )
-            drawCircle(
-                color = sealColor.copy(alpha = coreAlpha),
+            drawStageContour(
                 radius = outerRadius * 0.80f * breathe,
-                center = center,
+                color = sealColor.copy(alpha = coreAlpha),
             )
 
-            // One-shot pulse (Captured, Error, and now CardDetected): the same ring count as
-            // everywhere else, expanding once with a brief fill flash, instead of looping.
+            // One-shot pulse (Captured, Error, and CardDetected): expanding rounded-square frames on
+            // CardDetected and circular rings on terminal states.
             if (burst.value > 0f && burst.value < 1f) {
                 repeat(RippleRingCount) { index ->
                     val progress = ((burst.value - index * 0.16f) / (1f - index * 0.16f)).coerceIn(0f, 1f)
                     if (progress > 0f) {
-                        drawCircle(
-                            color = sealColor.copy(alpha = (1f - progress) * 0.5f),
+                        drawStageContour(
                             radius = outerRadius * lerp(0.56f, 1.48f, progress),
-                            center = center,
+                            color = sealColor.copy(alpha = (1f - progress) * 0.5f),
                             style = Stroke(width = lerp(5.dp.toPx(), 1.dp.toPx(), progress)),
                         )
                     }
                 }
-                drawCircle(
-                    color = sealColor.copy(alpha = (1f - burst.value) * 0.18f),
+                drawStageContour(
                     radius = outerRadius * 0.88f,
-                    center = center,
+                    color = sealColor.copy(alpha = (1f - burst.value) * 0.18f),
                 )
             }
         }
@@ -1292,7 +1324,7 @@ fun AnimatedStageSeal(
                 val sealShape = when (currentState) {
                     StageSealState.Success -> MaterialShapes.Cookie12Sided.toShape() // Scallop reserved for captured/success
                     StageSealState.ReadyForTap -> CircleShape
-                    StageSealState.CardDetected -> MaterialShapes.Square.toShape()
+                    StageSealState.CardDetected -> RoundedCornerShape(14.dp)
                     StageSealState.PinEntry -> MaterialShapes.Pentagon.toShape()
                     StageSealState.Error -> MaterialShapes.Square.toShape()
                     StageSealState.Preparing, StageSealState.Processing -> CircleShape
