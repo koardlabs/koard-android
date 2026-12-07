@@ -1,103 +1,49 @@
 package com.koard.android.utils
 
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
-import com.visa.kic.sdk.common.status.ConnectorStatus
-import com.visa.kic.sdk.connector.service.KiCThinClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import javax.crypto.AEADBadTagException
 
+/**
+ * Lightweight, SDK-decoupled diagnostic summary for Visa Kernel readiness failures.
+ *
+ * Intentionally avoids importing Visa KiC internal classes or hardcoding kernel package names
+ * in the demo app; deeper kernel status inspection should be exposed by `KoardMerchantSdk`.
+ */
 data class KernelAppDiagnosis(
-    val packageFound: Boolean,
-    val versionName: String?,
-    val packageEnabled: Boolean?,
-    val kicAppInstalled: Boolean?,
-    val kicStatusCode: Int?,
-    val kicStatusName: String?,
     val failureMessage: String,
 )
 
-private const val VISA_KERNEL_PACKAGE = "com.visa.kic.app.kernel"
-
 suspend fun diagnoseKernelApp(
-    context: Context,
+    @Suppress("UNUSED_PARAMETER") context: Context,
     sdkError: Throwable? = null,
 ): KernelAppDiagnosis = withContext(Dispatchers.IO) {
-    var packageFound = false
-    var versionName: String? = null
-    var packageEnabled: Boolean? = null
-    var packageError: String? = null
-
-    try {
-        val pm = context.packageManager
-        val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.getPackageInfo(VISA_KERNEL_PACKAGE, PackageManager.PackageInfoFlags.of(0))
-        } else {
-            @Suppress("DEPRECATION")
-            pm.getPackageInfo(VISA_KERNEL_PACKAGE, 0)
-        }
-        packageFound = true
-        versionName = pkgInfo.versionName
-        packageEnabled = pkgInfo.applicationInfo?.enabled
-    } catch (_: PackageManager.NameNotFoundException) {
-        packageFound = false
-    } catch (e: Exception) {
-        packageError = "${e::class.simpleName}: ${e.message}"
-    }
-
-    var kicAppInstalled: Boolean? = null
-    var kicStatusCode: Int? = null
-    var kicStatusName: String? = null
-    var kicError: String? = null
-
-    try {
-        val aboutDevice = KiCThinClient.getInstance().isKernelAppInstalled(context)
-        kicAppInstalled = aboutDevice.appInstalled
-        kicStatusCode = aboutDevice.statusCode
-        kicStatusName = kicStatusCode?.let { code ->
-            ConnectorStatus.entries.firstOrNull { it.code == code }?.name
-        }
-    } catch (e: Exception) {
-        kicError = "${e::class.simpleName}: ${e.message}"
-    }
-
-    val versionLabel = versionName?.let { "v$it" } ?: "unknown version"
-    val statusDetail = buildString {
-        if (kicStatusCode != null) {
-            append("status $kicStatusCode")
-            if (kicStatusName != null) append(" ($kicStatusName)")
-        }
-    }
+    val hasKeystoreError = sdkError != null && hasKeystoreFailureCause(sdkError)
+    val rawMessage = sdkError?.message?.trim().orEmpty()
+    val lower = rawMessage.lowercase()
 
     val failureMessage = when {
-        !packageFound && packageError != null ->
-            "Unable to query Visa Kernel package ($VISA_KERNEL_PACKAGE): $packageError"
-        !packageFound ->
-            "Visa Kernel app ($VISA_KERNEL_PACKAGE) is not installed."
-        packageEnabled == false ->
-            "Visa Kernel app ($versionLabel) is installed but disabled. Enable it in Settings > Apps."
-        kicStatusCode == ConnectorStatus.PlayProtectOrVerifyAppDisabled.code ->
-            "Play Protect / Verify Apps check failed ($statusDetail). Visa Kernel $versionLabel is installed — enable Scan apps with Play Protect in Google Play Store."
-        kicStatusCode != null && kicStatusCode != 0 ->
-            "Visa Kernel verification failed ($statusDetail). Visa Kernel $versionLabel is installed (appInstalled=$kicAppInstalled)."
-        kicError != null ->
-            "Visa Kernel check failed: $kicError (Visa Kernel $versionLabel is installed)."
-        kicAppInstalled == false ->
-            "Visa KiC reported appInstalled=false (${statusDetail.ifEmpty { "no status code" }}) even though $VISA_KERNEL_PACKAGE $versionLabel is installed."
-        sdkError != null ->
-            "SDK kernel check threw ${sdkError::class.simpleName}: ${sdkError.message} (Visa Kernel $versionLabel, appInstalled=$kicAppInstalled, ${statusDetail.ifEmpty { "status=null" }})."
+        hasKeystoreError || lower.contains("aeadbadtag") || lower.contains("keystore") ->
+            "Android Keystore could not decrypt saved SDK credentials (AEADBadTagException). Clear app storage in App Info and sign in again."
+        lower.contains("play protect") || lower.contains("verify apps") ->
+            "Play Protect / Verify Apps check failed: enable Scan apps with Play Protect in Google Play Store."
+        rawMessage.isNotBlank() ->
+            "Visa Kernel verification failed: $rawMessage"
         else ->
-            "Visa Kernel check failed (Visa Kernel $versionLabel, enabled=$packageEnabled, appInstalled=$kicAppInstalled, ${statusDetail.ifEmpty { "status=null" }})."
+            "Visa Kernel app is not installed or could not be verified. Install or enable the Visa Tap to Pay Ready app from Google Play Store."
     }
 
-    KernelAppDiagnosis(
-        packageFound = packageFound,
-        versionName = versionName,
-        packageEnabled = packageEnabled,
-        kicAppInstalled = kicAppInstalled,
-        kicStatusCode = kicStatusCode,
-        kicStatusName = kicStatusName,
-        failureMessage = failureMessage,
-    )
+    KernelAppDiagnosis(failureMessage = failureMessage)
+}
+
+private fun hasKeystoreFailureCause(error: Throwable): Boolean {
+    var current: Throwable? = error
+    var depth = 0
+    while (current != null && depth < 12) {
+        if (current is AEADBadTagException) return true
+        current = current.cause
+        depth++
+    }
+    return false
 }

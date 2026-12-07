@@ -194,7 +194,7 @@ private fun presentKoardException(e: KoardException, allowRetry: Boolean): UiErr
             }
             UiError(
                 title = title,
-                message = if (shortMsg != null && !hint.contains(shortMsg)) "$shortMsg — $hint" else hint,
+                message = if (shortMsg != null && !hint.contains(shortMsg)) "$shortMsg: $hint" else hint,
                 icon = if (code in 401..403) Icons.Default.Lock else Icons.Default.WifiOff,
                 action = if (allowRetry && code !in 401..403) UiErrorAction.RETRY else UiErrorAction.NONE,
                 actionLabel = if (allowRetry && code !in 401..403) "Retry" else null,
@@ -285,6 +285,18 @@ fun presentErrorMessage(
             icon = Icons.Default.CreditCardOff,
         )
 
+        lower.contains("pin entry") ||
+            lower.contains("pin incorrect") ||
+            lower.contains("invalid pin") ||
+            lower.contains("online pin") ||
+            lower.contains("pin pad") ||
+            lower.contains("pin cancelled") ||
+            lower.contains("pin canceled") -> UiError(
+            title = "Cardholder PIN Verification Failed",
+            message = msg,
+            icon = Icons.Default.CreditCardOff,
+        )
+
         lower.contains("network") || lower.contains("timeout") || lower.contains("timed out") || lower.contains("unable to resolve host") -> UiError(
             title = "Network Timeout",
             message = msg,
@@ -293,7 +305,10 @@ fun presentErrorMessage(
             actionLabel = if (allowRetry) "Retry" else null,
         )
 
-        lower.contains("credential") || lower.contains("unauthorized") || lower.contains("401") || lower.contains("pin") -> UiError(
+        lower.contains("credential") ||
+            lower.contains("unauthorized") ||
+            lower.contains("401") ||
+            lower.contains("merchant pin") -> UiError(
             title = "Invalid Credentials",
             message = msg,
             icon = Icons.Default.Lock,
