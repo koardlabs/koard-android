@@ -1,67 +1,93 @@
 package com.koard.android.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 
-private val DarkColorScheme = darkColorScheme(
-    primary = KoardGreen500,
-    secondary = KoardGreen600,
-    tertiary = KoardGreen700,
-    background = KoardGray900,
-    surface = KoardGray700,
-    onPrimary = KoardWhite,
-    onSecondary = KoardWhite,
-    onTertiary = KoardWhite,
-    onBackground = KoardWhite,
-    onSurface = KoardWhite,
-    error = KoardRed500,
-    surfaceVariant = KoardGray700,
-    onSurfaceVariant = KoardGray200
-)
+val LocalBrandConfig = staticCompositionLocalOf { BrandPresets.Koard }
+val LocalBrandExtendedColors = staticCompositionLocalOf { BrandPresets.Koard.lightExtendedColors }
 
-private val LightColorScheme = lightColorScheme(
-    primary = KoardGreen800,
-    secondary = KoardGreen600,
-    tertiary = KoardGreen700,
-    background = KoardWhite,
-    surface = KoardGray50,
-    onPrimary = KoardWhite,
-    onSecondary = KoardWhite,
-    onTertiary = KoardWhite,
-    onBackground = KoardGray900,
-    onSurface = KoardGray900,
-    error = KoardRed500,
-    surfaceVariant = KoardGray200,
-    onSurfaceVariant = KoardGray700
-)
+object WhitelabelTheme {
+    val brand: BrandConfig
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalBrandConfig.current
 
+    val colors: BrandExtendedColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalBrandExtendedColors.current
+}
+
+/**
+ * Core whitelabel Material 3 theme.
+ * Supplies [MaterialTheme.colorScheme], [MaterialTheme.typography], [MaterialTheme.shapes],
+ * plus [WhitelabelTheme.brand] and [WhitelabelTheme.colors].
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun WhitelabelTheme(
+    brand: BrandConfig = BrandPresets.Koard,
+    darkTheme: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val colorScheme = if (darkTheme) brand.darkColorScheme else brand.lightColorScheme
+    val extendedColors = if (darkTheme) brand.darkExtendedColors else brand.lightExtendedColors
+    val typography = remember(brand.displayFontFamily, brand.bodyFontFamily, brand.headingWeight) {
+        buildBrandTypography(
+            displayFontFamily = brand.displayFontFamily,
+            bodyFontFamily = brand.bodyFontFamily,
+            headingWeight = brand.headingWeight,
+        )
+    }
+    val shapes = remember(brand.cornerStyle) { brand.cornerStyle.toShapes() }
+
+    CompositionLocalProvider(
+        LocalBrandConfig provides brand,
+        LocalBrandExtendedColors provides extendedColors,
+    ) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            shapes = shapes,
+            motionScheme = MotionScheme.expressive(),
+            content = content,
+        )
+    }
+}
+
+/**
+ * App-level entry theme wired to [WhitelabelThemeController] so brand presets,
+ * corner styles, and light/dark mode can be switched dynamically (or fixed in previews).
+ */
 @Composable
 fun KoardAndroidSDKTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = false,
-    content: @Composable () -> Unit
+    darkTheme: Boolean? = null,
+    brand: BrandConfig? = null,
+    content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
+    val activeBrand by WhitelabelThemeController.brand.collectAsState()
+    val themeMode by WhitelabelThemeController.themeMode.collectAsState()
+    val systemDark = isSystemInDarkTheme()
 
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+    val resolvedDark = darkTheme ?: when (themeMode) {
+        ThemeMode.Light -> false
+        ThemeMode.Dark -> true
+        ThemeMode.System -> systemDark
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
+    WhitelabelTheme(
+        brand = brand ?: activeBrand,
+        darkTheme = resolvedDark,
+        content = content,
     )
 }

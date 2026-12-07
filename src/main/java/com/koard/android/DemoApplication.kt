@@ -1,6 +1,7 @@
 package com.koard.android
 
 import android.app.Application
+import com.koard.android.ui.theme.WhitelabelThemeController
 import com.koardlabs.merchant.sdk.KoardMerchantSdk
 import com.koardlabs.merchant.sdk.domain.KoardEnvironment
 import com.koardlabs.merchant.sdk.domain.KoardLogLevel
@@ -18,6 +19,7 @@ class DemoApplication : Application() {
         super.onCreate()
 
         if (BuildConfig.DEBUG) Timber.plant(Timber.DebugTree())
+        WhitelabelThemeController.init(this)
 
         runBlocking { initializeSdk() }
     }
