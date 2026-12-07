@@ -12,19 +12,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -33,9 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewParameter
@@ -43,8 +45,14 @@ import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.koard.android.R
+import com.koard.android.ui.theme.BrandCard
+import com.koard.android.ui.theme.BrandContainedLoadingIndicator
+import com.koard.android.ui.theme.ErrorBannerCard
 import com.koard.android.ui.theme.KoardAndroidSDKTheme
-import com.koard.android.ui.theme.KoardGreen800
+import com.koard.android.ui.theme.StatusBadge
+import com.koard.android.ui.theme.TonalIconContainer
+import com.koard.android.ui.theme.WhitelabelTheme
+import com.koard.android.utils.presentErrorMessage
 import com.koardlabs.merchant.sdk.domain.KoardTransactionStatus
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -65,7 +73,6 @@ fun TransactionHistoryScreen(
         viewModel.onDispatch(TransactionHistoryIntent.LoadTransactions)
     }
 
-    // Handle effects
     LaunchedEffect(Unit) {
         viewModel.effects.collect { effect ->
             when (effect) {
@@ -76,46 +83,75 @@ fun TransactionHistoryScreen(
 
     Scaffold(
         modifier = modifier,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(stringResource(R.string.transaction_history), fontWeight = FontWeight.Bold)
-                },
-                navigationIcon = if (showBackButton && onNavigateBack != null) {
-                    {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.back)
+            if (showBackButton && onNavigateBack != null) {
+                Column {
+                    CenterAlignedTopAppBar(
+                        title = {
+                            Text(
+                                text = stringResource(R.string.transaction_history),
+                                style = MaterialTheme.typography.titleLarge,
                             )
-                        }
-                    }
-                } else {
-                    { }
-                },
-                actions = {
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = onNavigateBack) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.back)
+                                )
+                            }
+                        },
+                        actions = {
+                            IconButton(
+                                onClick = { viewModel.onDispatch(TransactionHistoryIntent.LoadTransactions) }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = stringResource(R.string.refresh)
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+                            navigationIconContentColor = MaterialTheme.colorScheme.primary,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            actionIconContentColor = MaterialTheme.colorScheme.primary,
+                        )
+                    )
+                    HorizontalDivider(color = WhitelabelTheme.colors.border)
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.transaction_history),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
                     IconButton(
                         onClick = { viewModel.onDispatch(TransactionHistoryIntent.LoadTransactions) }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.refresh)
+                            contentDescription = stringResource(R.string.refresh),
+                            tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    navigationIconContentColor = KoardGreen800,
-                    titleContentColor = KoardGreen800,
-                    actionIconContentColor = KoardGreen800
-                )
-            )
+                }
+            }
         }
     ) { paddingValues ->
         TransactionHistoryContent(
             modifier = Modifier.padding(paddingValues),
             uiState = uiState,
-            onTransactionClick = onTransactionClick
+            onTransactionClick = onTransactionClick,
+            onRetry = { viewModel.onDispatch(TransactionHistoryIntent.LoadTransactions) },
         )
     }
 }
@@ -124,29 +160,31 @@ fun TransactionHistoryScreen(
 private fun TransactionHistoryContent(
     modifier: Modifier = Modifier,
     uiState: TransactionHistoryUiState,
-    onTransactionClick: (String) -> Unit
+    onTransactionClick: (String) -> Unit,
+    onRetry: () -> Unit = {},
 ) {
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
         when {
             uiState.isLoading -> {
-                CircularProgressIndicator()
+                BrandContainedLoadingIndicator()
             }
 
             uiState.error != null -> {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.error),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    Text(
-                        text = uiState.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 8.dp)
+                    ErrorBannerCard(
+                        error = presentErrorMessage(
+                            uiState.error,
+                            fallbackTitle = "Unable to Load Transactions",
+                            allowRetry = true,
+                        ),
+                        onRetry = onRetry,
                     )
                 }
             }
@@ -154,35 +192,37 @@ private fun TransactionHistoryContent(
             uiState.transactions.isEmpty() -> {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                    modifier = Modifier.padding(24.dp),
                 ) {
+                    TonalIconContainer(
+                        icon = Icons.AutoMirrored.Filled.ReceiptLong,
+                        contentDescription = null,
+                        size = 56.dp,
+                    )
                     Text(
                         text = stringResource(R.string.no_transactions),
-                        style = MaterialTheme.typography.headlineSmall
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
                         text = stringResource(R.string.no_transaction_history_available),
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(top = 8.dp)
+                        color = WhitelabelTheme.colors.textMuted,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
 
             else -> {
                 LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    itemsIndexed(uiState.transactions) { index, transaction ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 2.dp,
-                            shadowElevation = 4.dp
+                    itemsIndexed(uiState.transactions) { _, transaction ->
+                        BrandCard(
+                            contentPadding = PaddingValues(0.dp),
                         ) {
                             TransactionItem(transaction, onTransactionClick)
                         }
@@ -198,12 +238,42 @@ private fun TransactionItem(
     transaction: TransactionUI,
     onTransactionClick: (String) -> Unit
 ) {
+    val colors = WhitelabelTheme.colors
     val dateFormat = SimpleDateFormat("MMM dd, yyyy HH:mm a", Locale.getDefault())
     val formattedDate = dateFormat.format(Date(transaction.date))
     val formattedAmount = String.format(Locale.getDefault(), "%.2f", transaction.amount / 100.0)
 
+    val (badgeContainer, badgeContent) = when (transaction.status) {
+        KoardTransactionStatus.CAPTURED,
+        KoardTransactionStatus.SETTLED -> colors.successContainer to colors.success
+        KoardTransactionStatus.PENDING,
+        KoardTransactionStatus.AUTHORIZED,
+        KoardTransactionStatus.SURCHARGE_PENDING -> colors.warningContainer to colors.warning
+        KoardTransactionStatus.REFUNDED,
+        KoardTransactionStatus.REVERSED -> colors.infoContainer to colors.info
+        KoardTransactionStatus.DECLINED,
+        KoardTransactionStatus.ERROR -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.error
+        KoardTransactionStatus.CANCELED,
+        KoardTransactionStatus.UNKNOWN -> MaterialTheme.colorScheme.surfaceVariant to colors.textMuted
+    }
+
+    val statusIcon = when (transaction.status) {
+        KoardTransactionStatus.CAPTURED,
+        KoardTransactionStatus.SETTLED -> Icons.Default.CheckCircle
+        KoardTransactionStatus.PENDING,
+        KoardTransactionStatus.AUTHORIZED,
+        KoardTransactionStatus.SURCHARGE_PENDING -> Icons.Default.Schedule
+        KoardTransactionStatus.REFUNDED,
+        KoardTransactionStatus.REVERSED -> Icons.AutoMirrored.Filled.Undo
+        KoardTransactionStatus.DECLINED,
+        KoardTransactionStatus.ERROR -> Icons.Default.ErrorOutline
+        KoardTransactionStatus.CANCELED,
+        KoardTransactionStatus.UNKNOWN -> Icons.Default.Cancel
+    }
+
     Column(
         modifier = Modifier
+            .fillMaxWidth()
             .clickable { onTransactionClick(transaction.id) }
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -213,38 +283,30 @@ private fun TransactionItem(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = transaction.card,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = FontWeight.Bold
-                ),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TonalIconContainer(
+                    icon = Icons.Default.CreditCard,
+                    contentDescription = null,
+                    size = 40.dp,
+                )
+                Text(
+                    text = transaction.card,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            StatusBadge(
                 text = transaction.status.displayName,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = when (transaction.status) {
-                    KoardTransactionStatus.PENDING -> Color(0xFFFFA000)
-                    KoardTransactionStatus.AUTHORIZED -> Color(0xFFF6693E)
-                    KoardTransactionStatus.CAPTURED -> KoardGreen800
-                    KoardTransactionStatus.SETTLED -> KoardGreen800
-                    KoardTransactionStatus.DECLINED -> Color(0xFFD32F2F)
-                    KoardTransactionStatus.REFUNDED -> Color(0xFFF6693E)
-                    KoardTransactionStatus.REVERSED -> Color(0xFFF6693E)
-                    KoardTransactionStatus.CANCELED -> Color(0xFF616161)
-                    KoardTransactionStatus.ERROR -> Color(0xFFD32F2F)
-                    KoardTransactionStatus.SURCHARGE_PENDING -> Color(0xFFFFA000)
-                    KoardTransactionStatus.UNKNOWN -> Color(0xFF9E9E9E)
-                }
+                containerColor = badgeContainer,
+                contentColor = badgeContent,
+                leadingIcon = statusIcon,
             )
         }
 
-        HorizontalDivider(
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
+        HorizontalDivider(color = colors.border)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -253,16 +315,14 @@ private fun TransactionItem(
         ) {
             Text(
                 text = formattedDate,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted
             )
 
             Text(
                 text = stringResource(R.string.amount_label, formattedAmount),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold
-                ),
-                color = MaterialTheme.colorScheme.primary
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
@@ -270,13 +330,7 @@ private fun TransactionItem(
 
 private class TransactionHistoryUiStateProvider : PreviewParameterProvider<TransactionHistoryUiState> {
     override val values = sequenceOf(
-        // Loading state
-        TransactionHistoryUiState(
-            isLoading = true,
-            transactions = emptyList(),
-            error = null
-        ),
-        // Success state with transactions
+        TransactionHistoryUiState(isLoading = true, transactions = emptyList(), error = null),
         TransactionHistoryUiState(
             isLoading = false,
             transactions = listOf(
@@ -304,45 +358,11 @@ private class TransactionHistoryUiStateProvider : PreviewParameterProvider<Trans
                     card = "**** **** **** 9012",
                     date = System.currentTimeMillis() - 10800000
                 ),
-                TransactionUI(
-                    id = "TXN-004",
-                    amount = 8900,
-                    status = KoardTransactionStatus.REFUNDED,
-                    merchant = "Electronics Store",
-                    card = "**** **** **** 3456",
-                    date = System.currentTimeMillis() - 14400000
-                ),
-                TransactionUI(
-                    id = "TXN-005",
-                    amount = 4500,
-                    status = KoardTransactionStatus.REVERSED,
-                    merchant = "Grocery Store",
-                    card = "**** **** **** 7890",
-                    date = System.currentTimeMillis() - 18000000
-                ),
-                TransactionUI(
-                    id = "TXN-006",
-                    amount = 15000,
-                    status = KoardTransactionStatus.CAPTURED,
-                    merchant = "Department Store",
-                    card = "**** **** **** 2468",
-                    date = System.currentTimeMillis() - 21600000
-                )
             ),
             error = null
         ),
-        // Error state
-        TransactionHistoryUiState(
-            isLoading = false,
-            transactions = emptyList(),
-            error = "Failed to load transactions: Network error"
-        ),
-        // Empty state
-        TransactionHistoryUiState(
-            isLoading = false,
-            transactions = emptyList(),
-            error = null
-        )
+        TransactionHistoryUiState(isLoading = false, transactions = emptyList(), error = "Network error"),
+        TransactionHistoryUiState(isLoading = false, transactions = emptyList(), error = null),
     )
 }
 

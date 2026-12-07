@@ -1,6 +1,14 @@
 package com.koard.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,6 +24,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Contactless
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,8 +57,17 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.koard.android.ui.theme.KoardGreen800
-import com.koard.android.ui.theme.KoardRed500
+import com.koard.android.ui.theme.AnimatedStageSeal
+import com.koard.android.ui.theme.BrandCard
+import com.koard.android.ui.theme.BrandOutlinedButton
+import com.koard.android.ui.theme.BrandPrimaryButton
+import com.koard.android.ui.theme.ErrorBannerCard
+import com.koard.android.ui.theme.MaterialMotion
+import com.koard.android.ui.theme.StageSealState
+import com.koard.android.ui.theme.TapStageBackdrop
+import com.koard.android.ui.theme.WhitelabelTheme
+import com.koard.android.utils.presentErrorMessage
+import com.koard.android.utils.presentThrowable
 import com.koardlabs.merchant.sdk.domain.KoardReaderStatus
 import com.koardlabs.merchant.sdk.domain.KoardTransaction
 import com.koardlabs.merchant.sdk.domain.KoardTransactionActionStatus
@@ -248,8 +269,9 @@ fun TransactionProcessingSheet(
         } catch (e: Exception) {
             Timber.e(e, "Transaction flow failed")
             isProcessing = false
-            finalStatus = "Failed"
-            errorMessage = e.message ?: "Unknown error"
+            val presented = presentThrowable(e, fallbackTitle = "Transaction Could Not Complete")
+            finalStatus = presented.title
+            errorMessage = presented.message
         }
     }
     }
@@ -257,7 +279,6 @@ fun TransactionProcessingSheet(
     // --- UI ---
     val statusTitle = resolveStatusTitle(isProcessing, tapAttempts, readerStatus, finalStatus, errorMessage)
     val statusSubtitle = resolveStatusSubtitle(isProcessing, tapAttempts, errorMessage)
-    val statusColor = resolveStatusColor(isProcessing, finalStatus, errorMessage)
     val resolvedRefundAmount = if (isRefundOperation) {
         transaction?.refunded?.takeIf { it > 0 } ?: parseAmountLabelToCents(amountLabel)
     } else {
@@ -269,6 +290,18 @@ fun TransactionProcessingSheet(
         amountLabel
     }
 
+    val isApprovedOutcome = !isProcessing && (
+        finalStatus?.contains("Approve", ignoreCase = true) == true ||
+            finalStatus?.contains("Refund", ignoreCase = true) == true ||
+            finalStatus?.contains("Captured", ignoreCase = true) == true ||
+            finalStatus?.contains("Settled", ignoreCase = true) == true
+        )
+    val isFailureOutcome = !isProcessing && !isApprovedOutcome && (
+        (errorMessage != null && finalStatus == null) ||
+            finalStatus?.contains("Declin", ignoreCase = true) == true ||
+            finalStatus?.contains("Fail", ignoreCase = true) == true
+        )
+
     Dialog(
         onDismissRequest = {},
         properties = DialogProperties(
@@ -277,9 +310,9 @@ fun TransactionProcessingSheet(
             usePlatformDefaultWidth = false
         )
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = Color.White
+        TapStageBackdrop(
+            isSuccess = isApprovedOutcome,
+            isError = isFailureOutcome,
         ) {
         Column(
             modifier = Modifier
@@ -318,7 +351,7 @@ fun TransactionProcessingSheet(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Cancel transaction",
-                            tint = Color.Black,
+                            tint = Color.White,
                             modifier = Modifier.size(32.dp)
                         )
                     }
@@ -339,7 +372,7 @@ fun TransactionProcessingSheet(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close transaction sheet",
-                            tint = Color.Black,
+                            tint = Color.White,
                             modifier = Modifier.size(32.dp)
                         )
                     }
@@ -347,8 +380,7 @@ fun TransactionProcessingSheet(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.Black
+                    color = Color.White
                 )
                 Spacer(modifier = Modifier.size(48.dp))
             }
@@ -357,50 +389,116 @@ fun TransactionProcessingSheet(
             resolvedAmountLabel?.let {
                 Text(
                     text = it,
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.Black,
+                    style = MaterialTheme.typography.displayMedium,
+                    color = Color.White,
                     textAlign = TextAlign.Center
                 )
             }
 
-            // Spinner
-            if (isProcessing && finalStatus == null) {
-                CircularProgressIndicator(
-                    color = KoardGreen800,
-                    modifier = Modifier.padding(16.dp)
+            // Unified M3 Expressive scalloped seal for Preparing, ReadyForTap, CardDetected, Processing, Success & Error
+            val stageSealState = when {
+                isApprovedOutcome -> StageSealState.Success
+                isFailureOutcome -> StageSealState.Error
+                isProcessing && finalStatus == null -> when (readerStatus) {
+                    null, KoardReaderStatus.preparing -> StageSealState.Preparing
+                    KoardReaderStatus.readyForTap, KoardReaderStatus.readRetry -> StageSealState.ReadyForTap
+                    KoardReaderStatus.cardDetected, KoardReaderStatus.removeCard -> StageSealState.CardDetected
+                    KoardReaderStatus.pinEntryRequested, KoardReaderStatus.pinIncorrect -> StageSealState.PinEntry
+                    else -> StageSealState.Processing
+                }
+                else -> null
+            }
+
+            // Outcomes with no seal of their own (cancelled, partial approval) let it retract
+            // instead of vanishing mid-animation.
+            var lastSealState by remember { mutableStateOf(StageSealState.Preparing) }
+            if (stageSealState != null) lastSealState = stageSealState
+            AnimatedVisibility(
+                visible = stageSealState != null,
+                enter = fadeIn(tween(220, easing = MaterialMotion.EmphasizedDecelerate)),
+                exit = fadeOut(tween(200, easing = MaterialMotion.EmphasizedAccelerate)) +
+                    scaleOut(tween(220, easing = MaterialMotion.EmphasizedAccelerate), targetScale = 0.82f),
+            ) {
+                AnimatedStageSeal(
+                    state = lastSealState,
+                    size = 116.dp,
+                    modifier = Modifier.padding(vertical = 8.dp),
                 )
             }
 
-            // Status
-            Text(
-                text = statusTitle,
-                style = MaterialTheme.typography.headlineSmall,
-                color = statusColor,
-                textAlign = TextAlign.Center,
-                fontWeight = FontWeight.Bold
+            // Status with smooth M3 text transition. The color is animated so the handoff from
+            // the live stage accent to the settled outcome ink reads as part of the same moment.
+            val statusInk by animateColorAsState(
+                targetValue = when {
+                    isApprovedOutcome -> WhitelabelTheme.colors.success
+                    isFailureOutcome -> MaterialTheme.colorScheme.error
+                    finalStatus?.contains("Partial", ignoreCase = true) == true ->
+                        WhitelabelTheme.colors.warning
+                    isProcessing -> WhitelabelTheme.colors.stageAccent
+                    else -> Color.White
+                },
+                animationSpec = tween(420, easing = MaterialMotion.EmphasizedDecelerate),
+                label = "tap_status_ink",
             )
+            AnimatedContent(
+                targetState = statusTitle,
+                transitionSpec = { MaterialMotion.stateTransition() },
+                label = "tap_status_title",
+            ) { animatedTitle ->
+                Text(
+                    text = animatedTitle,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = statusInk,
+                    textAlign = TextAlign.Center,
+                )
+            }
 
             statusSubtitle?.let {
                 Text(
                     text = it,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.DarkGray,
+                    color = Color.White.copy(alpha = 0.68f),
                     textAlign = TextAlign.Center
                 )
             }
 
-            // Transaction details
-            if (finalStatus != null || errorMessage != null) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFF7F7F7)
+            // Dedicated contextual error explanation banner on decline or failure
+            AnimatedVisibility(
+                visible = isFailureOutcome,
+                enter = fadeIn(tween(280, delayMillis = 110, easing = MaterialMotion.EmphasizedDecelerate)) +
+                    slideInVertically(tween(300, delayMillis = 110, easing = MaterialMotion.EmphasizedDecelerate)) { it / 8 },
+                exit = fadeOut(tween(150)),
+            ) {
+                val failureReason = listOfNotNull(
+                    errorMessage?.takeIf { it.isNotBlank() },
+                    transaction?.processorResponseMessage?.takeIf { it.isNotBlank() },
+                    transaction?.gatewayTransactionResponse?.responseMessage?.takeIf { it.isNotBlank() },
+                    transaction?.statusReason?.takeIf { it.isNotBlank() },
+                    lastResponse?.displayMessage?.takeIf { it.isNotBlank() },
+                    lastResponse?.statusCodeDescription?.takeIf { it.isNotBlank() },
+                ).firstOrNull() ?: "The card tap or authorization did not complete. Hold the card steady against the back of the device or try another card."
+
+                ErrorBannerCard(
+                    error = presentErrorMessage(
+                        rawMessage = failureReason,
+                        fallbackTitle = statusTitle,
+                    ),
+                )
+            }
+
+            // Transaction details — M3 extraLarge (28dp) frosted panel with smooth entrance
+            AnimatedVisibility(
+                visible = finalStatus != null || errorMessage != null,
+                enter = fadeIn(tween(320, delayMillis = 180, easing = MaterialMotion.EmphasizedDecelerate)) +
+                    slideInVertically(tween(340, delayMillis = 180, easing = MaterialMotion.EmphasizedDecelerate)) { it / 8 },
+                exit = fadeOut(tween(150)),
+            ) {
+                BrandCard(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         transaction?.let { txn ->
@@ -421,8 +519,8 @@ fun TransactionProcessingSheet(
 
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Total", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.Black)
-                                Text(formatCentsToUSD(txn.totalAmount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.Black)
+                                Text("Total", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                                Text(formatCentsToUSD(txn.totalAmount), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             }
 
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -472,40 +570,37 @@ fun TransactionProcessingSheet(
                 Text(
                     text = "Remaining: ${formatCentsToUSD(partialRemainingAmount)}",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = KoardRed500
+                    color = MaterialTheme.colorScheme.error
                 )
                 Text(
                     text = "Tap another card to pay the remaining amount.",
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
-                    color = Color.Gray
+                    color = WhitelabelTheme.colors.textMuted
                 )
                 if (onTapAnotherCard != null && partialTransactionId != null) {
-                    Button(
+                    BrandPrimaryButton(
                         onClick = { onTapAnotherCard(partialTransactionId!!, partialRemainingAmount) },
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        shape = RoundedCornerShape(4.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = KoardGreen800)
                     ) {
-                        Text("Tap Another Card", fontWeight = FontWeight.SemiBold)
+                        Text("TAP ANOTHER CARD", style = MaterialTheme.typography.labelLarge)
                     }
                 }
                 if (onDismissPartialApproval != null) {
-                    OutlinedButton(
+                    BrandOutlinedButton(
                         onClick = onDismissPartialApproval,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, KoardRed500)
+                        contentColor = MaterialTheme.colorScheme.error,
+                        borderColor = MaterialTheme.colorScheme.error,
                     ) {
-                        Text("Cancel", color = KoardRed500)
+                        Text("CANCEL", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
 
             // Close button
             if (!isProcessing && !isPartialApproval && (errorMessage != null || finalStatus != null)) {
-                Button(
+                BrandPrimaryButton(
                     onClick = {
                         onClose(TransactionResult(
                             transaction = transaction,
@@ -517,10 +612,8 @@ fun TransactionProcessingSheet(
                         ))
                     },
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                    shape = RoundedCornerShape(4.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = KoardGreen800)
                 ) {
-                    Text("Close")
+                    Text("CLOSE", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -596,20 +689,6 @@ private fun parseAmountLabelToCents(amountLabel: String?): Int? {
     return (dollars * 100).roundToInt()
 }
 
-private fun resolveStatusColor(isProcessing: Boolean, finalStatus: String?, errorMessage: String?): Color {
-    return when {
-        errorMessage != null && finalStatus == null -> KoardRed500
-        finalStatus?.contains("Partial", ignoreCase = true) == true -> Color(0xFFE65100)
-        finalStatus?.contains("Cancel", ignoreCase = true) == true -> Color.Black
-        finalStatus?.contains("Approve", ignoreCase = true) == true ||
-            finalStatus?.contains("Refund", ignoreCase = true) == true ||
-            finalStatus?.contains("Captured", ignoreCase = true) == true ||
-            finalStatus?.contains("Settled", ignoreCase = true) == true -> KoardGreen800
-        isProcessing -> KoardGreen800
-        else -> Color.Black
-    }
-}
-
 private fun KoardTransactionActionStatus.displayName(): String {
     return when (this) {
         KoardTransactionActionStatus.OnProgress -> "Progress"
@@ -632,9 +711,12 @@ private fun KoardTransactionFinalStatus.displayName(): String {
 @Composable
 private fun SheetDetailRow(label: String, value: String, valueBold: Boolean = false) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
-        Text(value, style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (valueBold) FontWeight.SemiBold else FontWeight.Normal, color = Color.Black)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = WhitelabelTheme.colors.textMuted)
+        Text(
+            value,
+            style = if (valueBold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

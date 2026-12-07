@@ -18,7 +18,6 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,9 +44,9 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.koard.android.R
+import com.koard.android.ui.theme.BrandLoadingIndicator
 import com.koard.android.ui.theme.KoardAndroidSDKTheme
-import com.koard.android.ui.theme.KoardGreen800
-import com.koard.android.ui.theme.KoardRed500
+import com.koard.android.ui.theme.WhitelabelTheme
 import com.koard.android.utils.PhoneNumberVisualTransformation
 import com.koardlabs.merchant.sdk.domain.KoardTransactionStatus
 
@@ -111,7 +110,7 @@ fun TransactionDetailsLayout(
                 LineItem(
                     label = stringResource(R.string.refunded_label),
                     itemValue = transactionDetailsUI.refundedFormatted,
-                    valueColor = Color(0xFFF6693E)
+                    valueColor = WhitelabelTheme.colors.warning
                 )
             }
             HorizontalDivider(thickness = .4.dp)
@@ -132,7 +131,7 @@ fun TransactionDetailsLayout(
                 LineItem(
                     label = stringResource(R.string.reversed_label),
                     itemValue = transactionDetailsUI.reversedFormatted,
-                    valueColor = Color(0xFFF6693E)
+                    valueColor = WhitelabelTheme.colors.warning
                 )
             }
 
@@ -216,11 +215,11 @@ private fun KoardOutlinedButton(
     OutlinedButton(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = WhitelabelTheme.brand.cornerStyle.buttonShape,
         colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = KoardGreen800
+            contentColor = MaterialTheme.colorScheme.primary
         ),
-        border = BorderStroke(1.dp, KoardGreen800),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
         contentPadding = PaddingValues(vertical = 12.dp)
     ) {
         Row(
@@ -229,7 +228,7 @@ private fun KoardOutlinedButton(
             verticalAlignment = Alignment.CenterVertically
         ) {
             leftIcon?.invoke()
-            Text(text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(text, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -267,7 +266,7 @@ private fun ReceiptInputField(
             Icon(
                 imageVector = inputType.iconVector,
                 contentDescription = null,
-                tint = KoardGreen800
+                tint = MaterialTheme.colorScheme.primary
             )
         }
     } else if (inputType.iconResId != null) {
@@ -275,7 +274,7 @@ private fun ReceiptInputField(
             Icon(
                 painter = painterResource(inputType.iconResId),
                 contentDescription = null,
-                tint = KoardGreen800
+                tint = MaterialTheme.colorScheme.primary
             )
         }
     } else {
@@ -310,10 +309,9 @@ private fun ReceiptInputField(
             leadingIcon = leadingIcon,
             trailingIcon = {
                 if (isSendingReceipt) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.padding(12.dp),
-                        color = KoardGreen800,
-                        strokeWidth = 2.dp
+                    BrandLoadingIndicator(
+                        modifier = Modifier.padding(10.dp),
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 } else {
                     IconButton(
@@ -323,7 +321,7 @@ private fun ReceiptInputField(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
                             contentDescription = stringResource(R.string.send),
-                            tint = if (isSendEnabled) KoardGreen800 else KoardGreen800.copy(alpha = 0.5f)
+                            tint = if (isSendEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                         )
                     }
                 }
@@ -331,7 +329,7 @@ private fun ReceiptInputField(
             keyboardOptions = KeyboardOptions(keyboardType = inputType.keyboardType),
             visualTransformation = if (inputType == ReceiptInputType.SMS) PhoneNumberVisualTransformation else VisualTransformation.None,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
+            shape = MaterialTheme.shapes.medium
         )
 
         TextButton(
@@ -340,8 +338,8 @@ private fun ReceiptInputField(
         ) {
             Text(
                 stringResource(R.string.cancel),
-                color = KoardGreen800,
-                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )

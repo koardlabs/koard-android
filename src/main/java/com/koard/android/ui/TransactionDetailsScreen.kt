@@ -20,13 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -59,9 +58,9 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.koard.android.ui.theme.BrandContainedLoadingIndicator
 import com.koard.android.ui.theme.KoardAndroidSDKTheme
-import com.koard.android.ui.theme.KoardGreen800
-import com.koard.android.ui.theme.KoardRed500
+import com.koard.android.ui.theme.WhitelabelTheme
 import com.koardlabs.merchant.sdk.domain.KoardTransactionStatus
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -128,17 +127,17 @@ fun TransactionDetailsScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
-                    Text("Transaction Details", fontWeight = FontWeight.Bold)
+                    Text("Transaction Details", style = MaterialTheme.typography.titleLarge)
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    navigationIconContentColor = KoardGreen800,
-                    titleContentColor = KoardGreen800
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface
                 )
             )
         }
@@ -220,12 +219,12 @@ fun TransactionDetailsScreen(
                                 }
                             },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = MaterialTheme.shapes.small,
                             colors = ButtonDefaults.buttonColors(
                                 MaterialTheme.colorScheme.surfaceVariant
                             )
                         ) {
-                            Text("Refund", color = KoardGreen800, fontWeight = FontWeight.Bold)
+                            Text("Refund", color = MaterialTheme.colorScheme.primary)
                         }
 
                         Spacer(modifier = Modifier.width(8.dp))
@@ -233,12 +232,12 @@ fun TransactionDetailsScreen(
                         Button(
                             onClick = { showRefundDialog = false },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = MaterialTheme.shapes.small,
                             colors = ButtonDefaults.buttonColors(
                                 MaterialTheme.colorScheme.surfaceVariant
                             )
                         ) {
-                            Text("Cancel", color = KoardRed500, fontWeight = FontWeight.Bold)
+                            Text("Cancel", color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -331,12 +330,12 @@ fun TransactionDetailsScreen(
                                 }
                             },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = MaterialTheme.shapes.small,
                             colors = ButtonDefaults.buttonColors(
                                 MaterialTheme.colorScheme.surfaceVariant
                             )
                         ) {
-                            Text("Refund (EMV)", color = KoardGreen800, fontWeight = FontWeight.Bold)
+                            Text("Refund (EMV)", color = MaterialTheme.colorScheme.primary)
                         }
 
                         Spacer(modifier = Modifier.width(8.dp))
@@ -347,12 +346,12 @@ fun TransactionDetailsScreen(
                                 emvRefundErrorMessage = null
                             },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = MaterialTheme.shapes.small,
                             colors = ButtonDefaults.buttonColors(
                                 MaterialTheme.colorScheme.surfaceVariant
                             )
                         ) {
-                            Text("Cancel", color = KoardRed500, fontWeight = FontWeight.Bold)
+                            Text("Cancel", color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -383,7 +382,7 @@ private fun TransactionDetailsContent(
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             uiState.isLoading -> {
-                CircularProgressIndicator()
+                BrandContainedLoadingIndicator()
             }
 
             uiState.error != null -> {
@@ -461,17 +460,17 @@ private fun TransactionOverviewCard(transaction: TransactionDetailsUI) {
                 "Status",
                 transaction.status.displayName,
                 valueColor = when (transaction.status) {
-                    KoardTransactionStatus.PENDING -> Color(0xFFFFA000)
-                    KoardTransactionStatus.AUTHORIZED -> Color(0xFFF6693E)
-                    KoardTransactionStatus.CAPTURED -> KoardGreen800
-                    KoardTransactionStatus.SETTLED -> KoardGreen800
-                    KoardTransactionStatus.DECLINED -> Color(0xFFD32F2F)
-                    KoardTransactionStatus.REFUNDED -> Color(0xFFF6693E)
-                    KoardTransactionStatus.REVERSED -> Color(0xFFF6693E)
-                    KoardTransactionStatus.CANCELED -> Color(0xFF616161)
-                    KoardTransactionStatus.ERROR -> Color(0xFFD32F2F)
-                    KoardTransactionStatus.SURCHARGE_PENDING -> Color(0xFFFFA000)
-                    KoardTransactionStatus.UNKNOWN -> Color(0xFF9E9E9E)
+                    KoardTransactionStatus.PENDING,
+                    KoardTransactionStatus.AUTHORIZED,
+                    KoardTransactionStatus.REFUNDED,
+                    KoardTransactionStatus.REVERSED,
+                    KoardTransactionStatus.SURCHARGE_PENDING -> WhitelabelTheme.colors.warning
+                    KoardTransactionStatus.CAPTURED,
+                    KoardTransactionStatus.SETTLED -> WhitelabelTheme.colors.success
+                    KoardTransactionStatus.DECLINED,
+                    KoardTransactionStatus.ERROR -> MaterialTheme.colorScheme.error
+                    KoardTransactionStatus.CANCELED,
+                    KoardTransactionStatus.UNKNOWN -> WhitelabelTheme.colors.textMuted
                 }
             )
             DetailRow("Date", formattedDate)
@@ -531,12 +530,12 @@ private fun PaymentDetailsCard(transaction: TransactionDetailsUI) {
                 if (transaction.refunded > 0) {
                     val refundedFormatted =
                         String.format(Locale.getDefault(), "%.2f", transaction.refunded / 100.0)
-                    DetailRow("Refunded", "$$refundedFormatted", valueColor = Color(0xFFF6693E))
+                    DetailRow("Refunded", "$$refundedFormatted", valueColor = WhitelabelTheme.colors.warning)
                 }
                 if (transaction.reversed > 0) {
                     val reversedFormatted =
                         String.format(Locale.getDefault(), "%.2f", transaction.reversed / 100.0)
-                    DetailRow("Reversed", "$$reversedFormatted", valueColor = Color(0xFFF6693E))
+                    DetailRow("Reversed", "$$reversedFormatted", valueColor = WhitelabelTheme.colors.warning)
                 }
             }
         }
@@ -655,8 +654,7 @@ private fun PaymentOperationModal(
                 Text(
                     text = modalState.operation.displayName,
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = KoardGreen800
+                    color = MaterialTheme.colorScheme.primary
                 )
 
                 if (modalState.result != null) {
@@ -666,21 +664,21 @@ private fun PaymentOperationModal(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        val resultColor = if (modalState.result.success) WhitelabelTheme.colors.success else MaterialTheme.colorScheme.error
                         Icon(
                             painter = painterResource(
                                 if (modalState.result.success) android.R.drawable.ic_dialog_info
                                 else android.R.drawable.ic_dialog_alert
                             ),
                             contentDescription = null,
-                            tint = if (modalState.result.success) KoardGreen800 else KoardRed500,
+                            tint = resultColor,
                             modifier = Modifier.padding(8.dp)
                         )
 
                         Text(
                             text = if (modalState.result.success) "Success" else "Failed",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (modalState.result.success) KoardGreen800 else KoardRed500
+                            color = resultColor
                         )
 
                         Text(
@@ -694,7 +692,6 @@ private fun PaymentOperationModal(
                             Text(
                                 text = "Updated Transaction",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
                             )
                             DetailRow("Status", txn.status.displayName)
                             DetailRow("Total", txn.totalFormatted)
@@ -703,10 +700,9 @@ private fun PaymentOperationModal(
                         Button(
                             onClick = onClose,
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = KoardGreen800)
+                            shape = MaterialTheme.shapes.small,
                         ) {
-                            Text("Close", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("CLOSE", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 } else if (modalState.isProcessing) {
@@ -716,7 +712,7 @@ private fun PaymentOperationModal(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        CircularProgressIndicator(color = KoardGreen800)
+                        BrandContainedLoadingIndicator()
                         Text("Processing ${modalState.operation.displayName}...")
                     }
                 } else {
@@ -766,21 +762,19 @@ private fun PaymentOperationModal(
                                     onClick = { tipType = com.koardlabs.merchant.sdk.domain.AmountType.FIXED },
                                     colors = ButtonDefaults.textButtonColors(
                                         contentColor = if (tipType == com.koardlabs.merchant.sdk.domain.AmountType.FIXED)
-                                            KoardGreen800 else Color.Gray
+                                            MaterialTheme.colorScheme.primary else WhitelabelTheme.colors.textMuted
                                     )
                                 ) {
-                                    Text("Fixed ($)", fontWeight = if (tipType == com.koardlabs.merchant.sdk.domain.AmountType.FIXED)
-                                        FontWeight.Bold else FontWeight.Normal)
+                                    Text("Fixed ($)")
                                 }
                                 TextButton(
                                     onClick = { tipType = com.koardlabs.merchant.sdk.domain.AmountType.PERCENTAGE },
                                     colors = ButtonDefaults.textButtonColors(
                                         contentColor = if (tipType == com.koardlabs.merchant.sdk.domain.AmountType.PERCENTAGE)
-                                            KoardGreen800 else Color.Gray
+                                            MaterialTheme.colorScheme.primary else WhitelabelTheme.colors.textMuted
                                     )
                                 ) {
-                                    Text("Percentage (%)", fontWeight = if (tipType == com.koardlabs.merchant.sdk.domain.AmountType.PERCENTAGE)
-                                        FontWeight.Bold else FontWeight.Normal)
+                                    Text("Percentage (%)")
                                 }
                             }
 
@@ -814,10 +808,10 @@ private fun PaymentOperationModal(
                         OutlinedButton(
                             onClick = onClose,
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, KoardGreen800)
+                            shape = MaterialTheme.shapes.small,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                         ) {
-                            Text("Cancel", color = KoardGreen800, fontWeight = FontWeight.Bold)
+                            Text("CANCEL", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         }
 
                         Button(
@@ -827,8 +821,7 @@ private fun PaymentOperationModal(
                                 onSubmit(amount, tipType, tipPercentage)
                             },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = KoardGreen800),
+                            shape = MaterialTheme.shapes.small,
                             enabled = when (modalState.operation) {
                                 PaymentOperation.INCREMENTAL_AUTH, PaymentOperation.COMPLETE_PARTIAL_AUTH -> amountInput.isNotEmpty()
                                 PaymentOperation.ADJUST_TIP -> if (tipType == com.koardlabs.merchant.sdk.domain.AmountType.FIXED)
@@ -836,7 +829,7 @@ private fun PaymentOperationModal(
                                 else -> true
                             }
                         ) {
-                            Text("Submit", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("SUBMIT", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
