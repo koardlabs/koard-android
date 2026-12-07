@@ -2,6 +2,7 @@ package com.koard.android.ui
 
 import android.app.Application
 import com.koard.android.DemoApplication
+import com.koard.android.utils.presentThrowable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.koardlabs.merchant.sdk.KoardMerchantSdk
@@ -57,16 +58,17 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = "Login failed. Please check your credentials."
+                            errorMessage = "Invalid merchant code or PIN. Double-check your credentials and try again."
                         )
                     }
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Login error")
+                val uiError = presentThrowable(e, fallbackTitle = "Sign-In Failed")
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = "Login error: ${e.message ?: "Unknown error"}"
+                        errorMessage = uiError.message
                     )
                 }
             }

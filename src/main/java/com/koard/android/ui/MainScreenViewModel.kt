@@ -5,6 +5,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.koard.android.R
+import com.koard.android.utils.diagnoseKernelApp
 import com.koard.android.utils.transactionMetadata
 
 import com.koardlabs.merchant.sdk.KoardMerchantSdk
@@ -225,18 +226,21 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(isEnrollingDevice = true, enrollmentError = null) }
 
         // Check if kernel app is installed (dynamically - not cached)
+        var kernelCheckError: Exception? = null
         val isKernelInstalled = try {
             koardSdk.isKernelAppInstalled()
         } catch (e: Exception) {
             Timber.w(e, "Failed to check kernel app status")
+            kernelCheckError = e
             false
         }
 
         if (!isKernelInstalled) {
+            val diagnosis = diagnoseKernelApp(getApplication(), kernelCheckError)
             _uiState.update {
                 it.copy(
                     isEnrollingDevice = false,
-                    enrollmentError = "Visa Kernel app is not installed."
+                    enrollmentError = diagnosis.failureMessage
                 )
             }
             return@withContext
