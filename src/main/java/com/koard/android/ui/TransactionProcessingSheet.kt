@@ -64,7 +64,10 @@ import com.koard.android.ui.theme.BrandPrimaryButton
 import com.koard.android.ui.theme.ErrorBannerCard
 import com.koard.android.ui.theme.MaterialMotion
 import com.koard.android.ui.theme.StageSealState
+import com.koard.android.ui.theme.TapErrorDark
+import com.koard.android.ui.theme.TapMintAccent
 import com.koard.android.ui.theme.TapStageBackdrop
+import com.koard.android.ui.theme.TapWarningDark
 import com.koard.android.ui.theme.WhitelabelTheme
 import com.koard.android.utils.presentErrorMessage
 import com.koard.android.utils.presentThrowable
@@ -111,6 +114,14 @@ enum class TransactionSheetOperationType {
  * @param onDismissPartialApproval Called when user cancels the partial approval
  * @param onCancelButtonMetrics Reports cancel button position for Visa kernel overlay (legacy)
  */
+private enum class TransactionOutcome {
+    NONE,
+    APPROVED,
+    FAILED,
+    CANCELLED,
+    PARTIAL,
+}
+
 @Composable
 fun TransactionProcessingSheet(
     title: String = "Transaction",
@@ -131,6 +142,7 @@ fun TransactionProcessingSheet(
     var tapAttempts by remember { mutableIntStateOf(0) }
     var readerStatus by remember { mutableStateOf<KoardReaderStatus?>(null) }
     var finalStatus by remember { mutableStateOf<String?>(null) }
+    var outcome by remember { mutableStateOf(TransactionOutcome.NONE) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var transaction by remember { mutableStateOf<KoardTransaction?>(null) }
     var lastResponse by remember { mutableStateOf<KoardTransactionResponse?>(null) }
@@ -147,6 +159,7 @@ fun TransactionProcessingSheet(
         tapAttempts = 0
         readerStatus = null
         finalStatus = null
+        outcome = TransactionOutcome.NONE
         errorMessage = null
         transaction = null
         lastResponse = null
@@ -195,15 +208,19 @@ fun TransactionProcessingSheet(
 
                         isProcessing = false
                         if (isCancellation) {
+                            outcome = TransactionOutcome.CANCELLED
                             finalStatus = "Cancelled"
                             errorMessage = null
                         } else if (isRefundSuccess) {
+                            outcome = TransactionOutcome.APPROVED
                             finalStatus = "Refunded"
                             errorMessage = null
                         } else if (isDeclined) {
+                            outcome = TransactionOutcome.FAILED
                             finalStatus = "Declined"
                             errorMessage = response.displayMessage
                         } else {
+                            outcome = TransactionOutcome.FAILED
                             finalStatus = "Failed"
                             errorMessage = failureMessage
                         }
@@ -223,38 +240,46 @@ fun TransactionProcessingSheet(
 
                         when {
                             isExplicitCancellation(response) -> {
+                                outcome = TransactionOutcome.CANCELLED
                                 finalStatus = "Cancelled"
                                 errorMessage = null
                             }
                             txn != null && txn.statusReason == "partial_approval" &&
                                 txn.gatewayTransactionResponse.authorizedAmount < txn.totalAmount -> {
+                                outcome = TransactionOutcome.PARTIAL
                                 isPartialApproval = true
                                 partialRemainingAmount = txn.totalAmount - txn.gatewayTransactionResponse.authorizedAmount
                                 partialTransactionId = txn.transactionId
                                 finalStatus = "Partial Approval"
                             }
                             txnStatus == com.koardlabs.merchant.sdk.domain.KoardTransactionStatus.ERROR -> {
+                                outcome = TransactionOutcome.FAILED
                                 finalStatus = "Failed"
                                 errorMessage = response.displayMessage ?: "Transaction failed"
                             }
                             isRefundSuccess -> {
+                                outcome = TransactionOutcome.APPROVED
                                 finalStatus = "Refunded"
                                 errorMessage = null
                             }
                             response.finalStatus is KoardTransactionFinalStatus.Decline ||
                                 txnStatus == com.koardlabs.merchant.sdk.domain.KoardTransactionStatus.DECLINED -> {
+                                outcome = TransactionOutcome.FAILED
                                 finalStatus = "Declined"
                                 errorMessage = response.displayMessage
                             }
                             response.finalStatus is KoardTransactionFinalStatus.Failure -> {
+                                outcome = TransactionOutcome.FAILED
                                 finalStatus = "Failed"
                                 errorMessage = response.displayMessage
                             }
                             txn == null -> {
+                                outcome = TransactionOutcome.FAILED
                                 finalStatus = "Failed"
                                 errorMessage = response.displayMessage ?: "Transaction completed without backend transaction data."
                             }
                             else -> {
+                                outcome = TransactionOutcome.APPROVED
                                 finalStatus = txn?.status?.displayName ?: "Approved"
                                 errorMessage = null
                             }
@@ -269,6 +294,7 @@ fun TransactionProcessingSheet(
         } catch (e: Exception) {
             Timber.e(e, "Transaction flow failed")
             isProcessing = false
+            outcome = TransactionOutcome.FAILED
             val presented = presentThrowable(e, fallbackTitle = "Transaction Could Not Complete")
             finalStatus = presented.title
             errorMessage = presented.message
@@ -290,17 +316,8 @@ fun TransactionProcessingSheet(
         amountLabel
     }
 
-    val isApprovedOutcome = !isProcessing && (
-        finalStatus?.contains("Approve", ignoreCase = true) == true ||
-            finalStatus?.contains("Refund", ignoreCase = true) == true ||
-            finalStatus?.contains("Captured", ignoreCase = true) == true ||
-            finalStatus?.contains("Settled", ignoreCase = true) == true
-        )
-    val isFailureOutcome = !isProcessing && !isApprovedOutcome && (
-        (errorMessage != null && finalStatus == null) ||
-            finalStatus?.contains("Declin", ignoreCase = true) == true ||
-            finalStatus?.contains("Fail", ignoreCase = true) == true
-        )
+    val isApprovedOutcome = !isProcessing && outcome == TransactionOutcome.APPROVED
+    val isFailureOutcome = !isProcessing && outcome == TransactionOutcome.FAILED
 
     Dialog(
         onDismissRequest = {},
@@ -402,7 +419,7 @@ fun TransactionProcessingSheet(
                 isProcessing && finalStatus == null -> when (readerStatus) {
                     null, KoardReaderStatus.preparing -> StageSealState.Preparing
                     KoardReaderStatus.readyForTap, KoardReaderStatus.readRetry -> StageSealState.ReadyForTap
-                    KoardReaderStatus.cardDetected, KoardReaderStatus.removeCard -> StageSealState.CardDetected
+                    KoardReaderStatus.cardDetected -> StageSealState.CardDetected
                     KoardReaderStatus.pinEntryRequested, KoardReaderStatus.pinIncorrect -> StageSealState.PinEntry
                     else -> StageSealState.Processing
                 }
@@ -426,14 +443,12 @@ fun TransactionProcessingSheet(
                 )
             }
 
-            // Status with smooth M3 text transition. The color is animated so the handoff from
-            // the live stage accent to the settled outcome ink reads as part of the same moment.
+            // Status with smooth M3 text transition using high-contrast dark-stage tokens.
             val statusInk by animateColorAsState(
                 targetValue = when {
-                    isApprovedOutcome -> WhitelabelTheme.colors.success
-                    isFailureOutcome -> MaterialTheme.colorScheme.error
-                    finalStatus?.contains("Partial", ignoreCase = true) == true ->
-                        WhitelabelTheme.colors.warning
+                    isApprovedOutcome -> TapMintAccent
+                    isFailureOutcome -> TapErrorDark
+                    outcome == TransactionOutcome.PARTIAL -> TapWarningDark
                     isProcessing -> WhitelabelTheme.colors.stageAccent
                     else -> Color.White
                 },
@@ -570,13 +585,13 @@ fun TransactionProcessingSheet(
                 Text(
                     text = "Remaining: ${formatCentsToUSD(partialRemainingAmount)}",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.error
+                    color = TapErrorDark
                 )
                 Text(
                     text = "Tap another card to pay the remaining amount.",
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
-                    color = WhitelabelTheme.colors.textMuted
+                    color = Color.White.copy(alpha = 0.72f)
                 )
                 if (onTapAnotherCard != null && partialTransactionId != null) {
                     BrandPrimaryButton(
@@ -590,8 +605,8 @@ fun TransactionProcessingSheet(
                     BrandOutlinedButton(
                         onClick = onDismissPartialApproval,
                         modifier = Modifier.fillMaxWidth(),
-                        contentColor = MaterialTheme.colorScheme.error,
-                        borderColor = MaterialTheme.colorScheme.error,
+                        contentColor = TapErrorDark,
+                        borderColor = TapErrorDark,
                     ) {
                         Text("CANCEL", style = MaterialTheme.typography.labelLarge)
                     }
@@ -663,7 +678,7 @@ private fun resolveStatusTitle(
 }
 
 private fun resolveStatusSubtitle(isProcessing: Boolean, tapAttempts: Int, errorMessage: String?): String? {
-    if (tapAttempts > 0 && isProcessing) return "Attempt ${tapAttempts + 1} — hold card steady on phone"
+    if (tapAttempts > 0 && isProcessing) return "Attempt ${tapAttempts + 1}: hold card steady on phone"
     return null
 }
 

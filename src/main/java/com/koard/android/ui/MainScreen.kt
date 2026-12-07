@@ -68,16 +68,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.koard.android.ui.theme.BannerSeverity
@@ -112,7 +106,6 @@ fun MainScreen(
     val uiState by viewModel.uiState.collectAsState()
     val sdkReadiness by viewModel.sdkReadiness.collectAsState()
     val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
     var showLocationSheet by remember { mutableStateOf(false) }
     var availableLocations by remember { mutableStateOf<List<KoardLocation>>(emptyList()) }
     var kernelBannerDetail by remember { mutableStateOf<String?>(null) }
@@ -443,7 +436,6 @@ private fun EnrollmentSection(
     onEnroll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val playStoreUrl = "https://play.google.com/store/apps/details?id=com.visa.kic.app.kernel"
     val brand = WhitelabelTheme.brand
     val colors = WhitelabelTheme.colors
 
