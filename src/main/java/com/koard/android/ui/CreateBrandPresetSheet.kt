@@ -45,7 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,6 +86,7 @@ fun CreateBrandPresetSheet(
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val coroutineScope = rememberCoroutineScope()
     val colors = WhitelabelTheme.colors
 
     var brandName by remember { mutableStateOf("") }
@@ -94,17 +97,20 @@ fun CreateBrandPresetSheet(
     var enableAnimatedBackdrop by remember { mutableStateOf(true) }
     var logoBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var logoError by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
 
     val logoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            val decoded = WhitelabelThemeController.decodeLogoPreview(context, uri)
-            if (decoded != null) {
-                logoBitmap = decoded
-                logoError = null
-            } else {
-                logoError = "Could not decode selected image. Choose a valid PNG or JPG."
+            coroutineScope.launch {
+                val decoded = WhitelabelThemeController.decodeLogoPreview(context, uri)
+                if (decoded != null) {
+                    logoBitmap = decoded
+                    logoError = null
+                } else {
+                    logoError = "Could not decode selected image. Choose a valid PNG or JPG."
+                }
             }
         }
     }
@@ -454,22 +460,30 @@ fun CreateBrandPresetSheet(
                 }
                 BrandPrimaryButton(
                     onClick = {
-                        val created = WhitelabelThemeController.createCustomPreset(
-                            context = context,
-                            brandName = brandName,
-                            tagline = tagline,
-                            primaryColor = primaryColor,
-                            cornerStyle = cornerStyle,
-                            enableAnimatedBackdrop = enableAnimatedBackdrop,
-                            logoBitmap = logoBitmap,
-                        )
-                        onCreated(created)
+                        if (isSaving) return@BrandPrimaryButton
+                        isSaving = true
+                        coroutineScope.launch {
+                            val created = WhitelabelThemeController.createCustomPreset(
+                                context = context,
+                                brandName = brandName,
+                                tagline = tagline,
+                                primaryColor = primaryColor,
+                                cornerStyle = cornerStyle,
+                                enableAnimatedBackdrop = enableAnimatedBackdrop,
+                                logoBitmap = logoBitmap,
+                            )
+                            isSaving = false
+                            onCreated(created)
+                        }
                     },
-                    enabled = brandName.isNotBlank(),
+                    enabled = brandName.isNotBlank() && !isSaving,
                     size = BrandButtonSize.Medium,
                     modifier = Modifier.weight(1.3f),
                 ) {
-                    Text("Save & Apply", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = if (isSaving) "Saving..." else "Save & Apply",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
         }

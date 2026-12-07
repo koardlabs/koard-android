@@ -58,17 +58,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.koard.android.BuildConfig
 import com.koard.android.DemoApplication
 import com.koard.android.MainActivity
 import com.koard.android.R
@@ -332,10 +326,19 @@ fun SettingsScreen(
                 HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 8.dp))
             }
 
-            if (!uiState.isKernelInstalled) {
-                KernelStatusRow(uiState.isKernelInstalled, uiState.kernelStatusDetail)
-                HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Visa Kernel", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                Text(
+                    text = if (uiState.isKernelInstalled) "Verified" else "Attention required",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (uiState.isKernelInstalled) colors.success else MaterialTheme.colorScheme.error,
+                )
             }
+            HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 8.dp))
 
             if (uiState.isDeveloperModeEnabled) {
                 Row(
@@ -345,7 +348,7 @@ fun SettingsScreen(
                 ) {
                     Text("Developer Mode", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
                     StatusBadge(
-                        text = "Enabled — Disable for Tap",
+                        text = "Enabled (Disable for Tap)",
                         containerColor = colors.warningContainer,
                         contentColor = colors.warning,
                     )
@@ -474,53 +477,6 @@ private fun StatusRow(label: String, value: String) {
         )
     }
 }
-
-@Composable
-private fun KernelStatusRow(isInstalled: Boolean, detail: String?) {
-    val playStoreUrl = "https://play.google.com/store/apps/details?id=com.visa.kic.app.kernel"
-
-    if (isInstalled) {
-        Text(
-            text = "Kernel App is installed",
-            style = MaterialTheme.typography.bodyMedium,
-            color = WhitelabelTheme.colors.success,
-        )
-    } else if (detail != null && !detail.contains("not installed", ignoreCase = true)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.small,
-            color = MaterialTheme.colorScheme.errorContainer,
-        ) {
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.padding(10.dp),
-            )
-        }
-    } else {
-        val annotatedString = buildAnnotatedString {
-            append(detail?.let { "$it " } ?: "Kernel app needs to be installed: ")
-            withLink(
-                LinkAnnotation.Url(
-                    url = playStoreUrl,
-                    styles = TextLinkStyles(
-                        style = SpanStyle(color = MaterialTheme.colorScheme.primary)
-                    ),
-                )
-            ) {
-                append("Install")
-            }
-        }
-        Text(
-            text = annotatedString,
-            style = MaterialTheme.typography.bodySmall,
-            color = WhitelabelTheme.colors.textMuted,
-        )
-    }
-}
-
-
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
     private val sdk get() = KoardMerchantSdk.getInstance()
